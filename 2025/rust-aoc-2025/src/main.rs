@@ -22,10 +22,8 @@ fn count_times_dial_stops_at_zero(lines: Lines) -> i32 {
     let mut times_at_0 = 0;
     for instruction in instructions {
         pos += instruction;
-        println!("position: {} instruction {:?}", pos, instruction);
 
         if pos.rem_euclid(100) == 0 {
-            println!("We is at 0!");
             times_at_0 += 1;
         }
     }

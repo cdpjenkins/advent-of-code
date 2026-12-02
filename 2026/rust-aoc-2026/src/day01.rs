@@ -2,7 +2,7 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 use itertools::Itertools;
 
-pub fn part1(input: &str) -> u64 {
+pub fn day_01_part1(input: &str) -> u64 {
     let frequencies = id_frequencies(input);
 
     let frequencies_in_reverse_order = frequencies.into_iter()
@@ -16,7 +16,7 @@ pub fn part1(input: &str) -> u64 {
     three_highest.iter().product()
 }
 
-pub fn part2(input: &str) -> u64 {
+pub fn day_01_part2(input: &str) -> u64 {
     let frequencies = id_frequencies(input);
 
     let frequencies_in_order =
@@ -69,30 +69,30 @@ impl TrimIndent for str {
 
 #[cfg(test)]
 mod tests {
-    use super::{trim_indent, TrimIndent, part1, part2};
+    use super::{TrimIndent, day_01_part1, day_01_part2};
 
     #[test]
     fn day_01_part1_with_test_input() {
-        assert_eq!(186276, part1(&test_input()));
+        assert_eq!(186276, day_01_part1(&test_input()));
     }
 
     #[test]
     fn part1_with_real_input() {
         let input = real_input();
 
-        assert_eq!(122120325, part1(&input));
+        assert_eq!(122120325, day_01_part1(&input));
     }
 
     #[test]
     fn part2_with_test_input() {
-        assert_eq!(193050, part2(&test_input()));
+        assert_eq!(193050, day_01_part2(&test_input()));
     }
 
     #[test]
     fn part2_with_real_input() {
         let input = real_input();
 
-        assert_eq!(134809948, part2(&input));
+        assert_eq!(134809948, day_01_part2(&input));
     }
 
     fn real_input() -> String {

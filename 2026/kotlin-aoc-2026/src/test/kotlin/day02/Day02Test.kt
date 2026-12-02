@@ -5,31 +5,26 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import utils.FileUtil.readInputFileToString
-import kotlin.test.Ignore
 
-private fun part1(input: String): Int {
+private fun part1(input: String) = input.fold(0) { pos, ch -> pos + step(pos, ch) }
+
+private fun part2(input: String): Int {
+    val lettersRemaining = input.groupingBy { it }.eachCount().toMutableMap()
+
     var pos = 0
-    input.forEach {
-        pos += step(pos, it)
+    while (lettersRemaining.isNotEmpty()) {
+        val letterToChoose = lettersRemaining.keys.maxBy { step(pos, it) }
+
+        pos += step(pos, letterToChoose)
+        letterToChoose.removeLetter(lettersRemaining)
     }
 
     return pos
 }
 
-private fun part2(input: String): Int {
-    var lettersRemaining = input.groupingBy { it }.eachCount().toMutableMap()
-
-    var pos = 0
-    input.forEach {
-        val ston = lettersRemaining.filter { (ch, num) -> num > 0 }
-
-        val letterToChoose = ston.keys.maxBy { step(pos, it) }
-
-        pos += step(pos, letterToChoose)
-        lettersRemaining[letterToChoose] = lettersRemaining[letterToChoose]!! - 1
-    }
-
-    return pos
+private fun Char.removeLetter(lettersRemaining: MutableMap<Char, Int>) {
+    lettersRemaining[this] = lettersRemaining[this]!! - 1
+    if (lettersRemaining[this] == 0) lettersRemaining.remove(this)
 }
 
 val colours = hashMapOf(
@@ -42,21 +37,15 @@ val colours = hashMapOf(
 )
 
 private fun step(pos: Int, ch: Char): Int {
-    val y = colours[ch]!!
+    val move = (colours[ch]!! - pos).mod(6)
 
-    val move = (y - pos).mod(6)
-
-    if (move == 0)
-        return 6
-    else
-        return move
+    return if (move == 0) 6 else move
 }
 
 class Day02Test {
-
     @Test
     fun `part 1 with test input`() {
-        part1(testInput) shouldBe 16
+        part1("obbvb") shouldBe 16
     }
 
     @Test
@@ -77,7 +66,7 @@ class Day02Test {
 
     @Test
     fun `part 2 with real input`() {
-        part2(readInputFileToString("day02.txt")) shouldBe -1
+        part2(readInputFileToString("day02.txt")) shouldBe 6391
     }
 
     @ParameterizedTest
@@ -94,9 +83,8 @@ class Day02Test {
         "10,v,1",
         "11,b,5"
     )
-    fun ston(pos: Int, ch: Char, expectedNewPos: Int) {
+    fun `step returns the correct step for various inputs`(pos: Int, ch: Char, expectedNewPos: Int) {
         step(pos, ch) shouldBe expectedNewPos
     }
 }
 
-val testInput = "obbvb"

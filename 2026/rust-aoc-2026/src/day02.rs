@@ -1,13 +1,9 @@
-use std::collections::HashMap;
 use itertools::Itertools;
 
 pub fn part1(input: &str) -> i32 {
-    let mut pos: i32 = 0;
-    for c in input.chars().map(colours) {
-        pos += step(pos, c);
-    }
-
-    pos
+    input.chars()
+        .map(colours)
+        .fold(0, |pos, c| pos + step(pos, c))
 }
 
 fn part2(input: &str) -> i32 {

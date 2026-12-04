@@ -42,34 +42,10 @@ fn id_frequencies(input: &str) -> HashMap<u64, usize> {
     frequencies
 }
 
-fn trim_indent(s: &str) -> String {
-    let lines: Vec<&str> = s.lines().collect();
-    let indent = lines.iter()
-        .filter(|l| !l.trim().is_empty())
-        .map(|l| l.len() - l.trim_start().len())
-        .min()
-        .unwrap_or(0);
-    lines.iter()
-        .map(|l| if l.len() >= indent { &l[indent..] } else { l.trim_start() })
-        .collect::<Vec<_>>()
-        .join("\n")
-        .trim_matches('\n')
-        .to_string()
-}
-
-trait TrimIndent {
-    fn trim_indent(&self) -> String;
-}
-
-impl TrimIndent for str {
-    fn trim_indent(&self) -> String {
-        trim_indent(self)
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{TrimIndent, day_01_part1, day_01_part2};
+    use crate::utils::string_utils::TrimIndent;
+    use super::{day_01_part1, day_01_part2};
 
     #[test]
     fn day_01_part1_with_test_input() {

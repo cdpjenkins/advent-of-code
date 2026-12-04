@@ -11,3 +11,11 @@ impl ops::Add for Vector2D {
 
     fn add(self, other: Vector2D) -> Vector2D { Vector2D { x: self.x + other.x, y: self.y + other.y } }
 }
+
+impl ops::Sub for Vector2D {
+    type Output = Vector2D;
+
+    fn sub(self, other: Vector2D) -> Vector2D {
+        Vector2D { x: self.x - other.x, y: self.y - other.y }
+    }
+}

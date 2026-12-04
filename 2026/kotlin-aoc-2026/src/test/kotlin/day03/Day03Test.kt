@@ -105,7 +105,6 @@ class Day03Test {
         part1CountSquares(readInputFileToList("day03.txt")) shouldBe 300
     }
 
-    @Ignore
     @Test
     fun `part 2 with test input`() {
         part2(
@@ -119,6 +118,23 @@ class Day03Test {
                         """
             )
         ) shouldBe 5
+    }
+
+    @Test
+    fun `part 2 with completely full grid`() {
+        part2(
+            grid(
+                """
+                            #######
+                            #######
+                            #######
+                            #######
+                            #######
+                            #######
+                            #######
+                        """
+            )
+        ) shouldBe 196
     }
 
     @Test

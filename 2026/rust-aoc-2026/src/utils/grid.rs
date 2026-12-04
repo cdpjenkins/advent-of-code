@@ -20,10 +20,10 @@ impl Grid<u8> {
     }
 }
 
-impl<T> Index<Vector2D> for Grid<T> {
+impl<T> Index<&Vector2D> for Grid<T> {
     type Output = T;
 
-    fn index(&self, pos: Vector2D) -> &T {
+    fn index(&self, pos: &Vector2D) -> &T {
         &self.elements[pos.y as usize][pos.x as usize]
     }
 }

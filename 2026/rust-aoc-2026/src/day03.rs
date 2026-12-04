@@ -1,30 +1,31 @@
 use std::cmp::min;
-use std::collections::HashSet;
 use std::ops;
-
+use crate::utils::grid::Grid;
 
 pub fn part1(input: &str) -> i32 {
-    let lines = input.lines();
+    let grid = Grid::parse(input);
 
-    let trees = lines.enumerate().flat_map(|(y, line)| {
-        line.chars()
+    let tree_set = grid.elements.iter().enumerate().flat_map(|(y, line)| {
+        line.iter()
             .enumerate()
-            .filter(|(_, c)| *c == '#')
-            .map(move |(x, chr)| { Vector2D { x: x as i32, y: y as i32 } })
-    }).collect::<HashSet<Vector2D>>();
+            .filter(|(_, c)| **c == b'#')
+            .map(move |(x, _chr)| { Vector2D { x: x as i32, y: y as i32 } })
+    }).collect::<Vec<Vector2D>>();
 
-    let width = trees.iter().map(|tree| tree.x).max().unwrap() as i32 + 1;
-    let height = trees.iter().map(|tree| tree.y).max().unwrap() as i32 + 1;
+    let width: i32 = grid.elements[0].len() as i32;
+    let height = grid.elements.len() as i32;
 
     let mut num_sqaures = 0;
 
-    for tree in trees.iter() {
-        for size in 1..min(width - tree.x + 1, height - tree.y + 1) {
+    for tree in tree_set.iter() {
+        for size in 1..min(width - tree.x, height - tree.y) {
             let top_right = *tree + Vector2D { x: size as i32, y: 0 };
             let bottom_right = *tree + Vector2D { x: size as i32, y: size as i32 };
             let bottom_left = *tree + Vector2D { x: 0, y: size as i32 };
 
-            if (trees.contains(&top_right) && trees.contains(&bottom_right) && trees.contains(&bottom_left)) {
+            if grid[top_right] == b'#' &&
+                grid[bottom_right] == b'#' &&
+                grid[bottom_left] == b'#' {
                 num_sqaures += 1;
             }
         }

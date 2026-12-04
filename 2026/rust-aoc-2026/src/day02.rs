@@ -10,7 +10,7 @@ fn part2(input: &str) -> i32 {
     let mut instructions = input.chars().map(colours).counts();
 
     let mut pos = 0;
-    while (!instructions.is_empty()) {
+    while !instructions.is_empty() {
         let x_to_choose = instructions.keys().copied().max_by_key(|&x| step(pos, x)).unwrap();
 
         pos += step(pos, x_to_choose);

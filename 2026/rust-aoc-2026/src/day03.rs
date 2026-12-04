@@ -5,28 +5,28 @@ use crate::utils::grid::Grid;
 pub fn part1(input: &str) -> i32 {
     let grid = Grid::parse(input);
 
-    let tree_set = grid.elements.iter().enumerate().flat_map(|(y, line)| {
-        line.iter()
-            .enumerate()
-            .filter(|(_, c)| **c == b'#')
-            .map(move |(x, _chr)| { Vector2D { x: x as i32, y: y as i32 } })
-    }).collect::<Vec<Vector2D>>();
-
     let width: i32 = grid.elements[0].len() as i32;
     let height = grid.elements.len() as i32;
 
     let mut num_sqaures = 0;
 
-    for tree in tree_set.iter() {
-        for size in 1..min(width - tree.x, height - tree.y) {
-            let top_right = *tree + Vector2D { x: size as i32, y: 0 };
-            let bottom_right = *tree + Vector2D { x: size as i32, y: size as i32 };
-            let bottom_left = *tree + Vector2D { x: 0, y: size as i32 };
+    for (yu, line) in grid.elements.iter().enumerate() {
+        for (xu, chr) in line.iter().enumerate() {
+            let x = xu as i32;
+            let y = yu as i32;
+            let tree = Vector2D { x, y };
+            if (*chr == b'#') {
+                for size in 1..min(width - x, height - y) {
+                    let top_right = tree + Vector2D { x: size, y: 0 };
+                    let bottom_right = tree + Vector2D { x: size, y: size };
+                    let bottom_left = tree + Vector2D { x: 0, y: size };
 
-            if grid[top_right] == b'#' &&
-                grid[bottom_right] == b'#' &&
-                grid[bottom_left] == b'#' {
-                num_sqaures += 1;
+                    if grid[top_right] == b'#' &&
+                        grid[bottom_right] == b'#' &&
+                        grid[bottom_left] == b'#' {
+                        num_sqaures += 1;
+                    }
+                }
             }
         }
     }

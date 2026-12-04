@@ -5,27 +5,11 @@ import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
-import kotlin.test.Ignore
 
-private fun part1(input: List<String>): Int {
-    return input.map { minimumLengthFor(it) }.sum()
-}
+private fun part1(input: List<String>) = input.map { minimumLengthFor(it) }.sum()
+private fun part2(input: List<String>) = minimumLengthFor(input.joinToString(""))
 
-private fun part2(input: List<String>): Int {
-    val input1 = input.joinToString("")
-    println(input1)
-    return minimumLengthFor(input1)
-}
-
-fun minimumLengthFor(input: String): Int {
-    for (tryLength in 1 .. input.length) {
-        if (trySequenceOfLength(tryLength, input)) {
-            return tryLength
-        }
-    }
-
-    throw IllegalStateException("Arghghghghgh")
-}
+fun minimumLengthFor(input: String) = (1..input.length).first { trySequenceOfLength(it, input) }
 
 fun trySequenceOfLength(tryLength: Int, input: String): Boolean {
     val poses = Array<Char?>(tryLength) { null }
@@ -45,10 +29,18 @@ fun trySequenceOfLength(tryLength: Int, input: String): Boolean {
 }
 
 class Day04Test {
-
     @Test
     fun `part 1 with test input`() {
-        part1(testInput) shouldBe 16
+        part1(
+            """
+                rgbrgbrgbr
+                ?rv
+                o??v???y
+                ??bg?v??
+                ??b?????
+                ???
+            """.trimIndent().lines()
+        ) shouldBe 16
     }
 
     @Test
@@ -58,25 +50,24 @@ class Day04Test {
 
     @Test
     fun `part 2 with test input`() {
-
-        val input = """
-            rro??
-            ?g
-            ?g???
-            ??r?????
-            ??g?
-            ??
-            yy?v?o
-            ???v
-            b?g??
-            ?y??v?or
-            ????r?o
-            ??
-            ?????
-            ?r??v?r
-        """.trimIndent().lines()
-
-        part2(input) shouldBe 16
+        part2(
+            """
+                rro??
+                ?g
+                ?g???
+                ??r?????
+                ??g?
+                ??
+                yy?v?o
+                ???v
+                b?g??
+                ?y??v?or
+                ????r?o
+                ??
+                ?????
+                ?r??v?r
+            """.trimIndent().lines()
+        ) shouldBe 16
     }
 
     @Test
@@ -94,17 +85,7 @@ class Day04Test {
         "???, 1",
     )
     fun `computes minimum length for simple sequence`(input: String, minimumLength: Int) {
-
         minimumLengthFor(input) shouldBe minimumLength
     }
 }
 
-val testInput =
-    """
-        rgbrgbrgbr
-        ?rv
-        o??v???y
-        ??bg?v??
-        ??b?????
-        ???
-    """.trimIndent().lines()

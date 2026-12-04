@@ -1,5 +1,5 @@
 use std::ops::Index;
-use crate::day03::Vector2D;
+use crate::utils::vector2d::Vector2D;
 
 #[derive(Clone, Eq, PartialEq)]
 pub struct Grid<T> {
@@ -19,8 +19,6 @@ impl Grid<u8> {
         Self { width, height, elements }
     }
 }
-
-
 
 impl<T> Index<Vector2D> for Grid<T> {
     type Output = T;

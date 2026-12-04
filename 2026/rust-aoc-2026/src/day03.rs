@@ -1,6 +1,7 @@
 use std::cmp::min;
 use std::ops;
 use crate::utils::grid::Grid;
+use crate::utils::vector2d::Vector2D;
 
 pub fn part1(input: &str) -> i32 {
     let grid = Grid::parse(input);
@@ -32,18 +33,6 @@ pub fn part1(input: &str) -> i32 {
     }
 
     num_sqaures
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub struct Vector2D {
-    pub x: i32,
-    pub y: i32,
-}
-
-impl ops::Add for Vector2D {
-    type Output = Vector2D;
-
-    fn add(self, other: Vector2D) -> Vector2D { Vector2D { x: self.x + other.x, y: self.y + other.y } }
 }
 
 #[cfg(test)]

@@ -26,9 +26,9 @@ private fun part2(input: List<String>): String {
 
     val connectedComponents = edgesOfGraphGraph.connectedComponents()
 
-    println("distances from edges to node 1: ${connectedComponents.map { graph.distance(it, 1) }}")
-    println("distances from edges to node 2: ${connectedComponents.map { graph.distance(it, 2) }}")
-    println("distances from edges to node 3: ${connectedComponents.map { graph.distance(it, 3) }}")
+//    println("distances from edges to node 1: ${connectedComponents.map { graph.distance(it, 1) }}")
+//    println("distances from edges to node 2: ${connectedComponents.map { graph.distance(it, 2) }}")
+//    println("distances from edges to node 3: ${connectedComponents.map { graph.distance(it, 3) }}")
 
 //    printOutStuffAboutThwCorners(corners, graph)
 

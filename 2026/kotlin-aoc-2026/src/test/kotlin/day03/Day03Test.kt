@@ -94,11 +94,6 @@ class Day03Test {
 
     private fun grid(string: String): List<String> = string.trimIndent().lines()
 
-    @Ignore
-    @Test
-    fun `part 1 with test input`() {
-        part1CountSquares(testInput) shouldBe -1
-    }
 
     @Test
     fun `part 1 with real input`() {

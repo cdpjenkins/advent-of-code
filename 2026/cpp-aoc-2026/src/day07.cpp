@@ -1,8 +1,8 @@
 #include "day07.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <format>
-#include <map>
 #include <numeric>
 #include <optional>
 #include <stdexcept>
@@ -140,18 +140,26 @@ public:
         denominator_ = d / gcd;
     }
 
+    // Whole numbers (most of the values here) skip the general case and its gcd, which is
+    // slow on a 68000.
     friend Fraction operator+(Fraction a, Fraction b) {
+        if (a.denominator_ == 1 && b.denominator_ == 1) return checked_add(a.numerator_, b.numerator_);
         return {checked_add(checked_mul(a.numerator_, b.denominator_), checked_mul(b.numerator_, a.denominator_)),
                 checked_mul(a.denominator_, b.denominator_)};
     }
     friend Fraction operator-(Fraction a, Fraction b) { return a + -b; }
     friend Fraction operator*(Fraction a, Fraction b) {
+        if (a.denominator_ == 1 && b.denominator_ == 1) return checked_mul(a.numerator_, b.numerator_);
         return {checked_mul(a.numerator_, b.numerator_), checked_mul(a.denominator_, b.denominator_)};
     }
     friend Fraction operator/(Fraction a, Fraction b) {
         return {checked_mul(a.numerator_, b.denominator_), checked_mul(a.denominator_, b.numerator_)};
     }
-    Fraction operator-() const { return {-numerator_, denominator_}; }
+    Fraction operator-() const {
+        Fraction result = *this;
+        result.numerator_ = -numerator_;
+        return result;
+    }
 
     bool is_zero() const { return numerator_ == 0; }
 
@@ -165,18 +173,56 @@ private:
     int64_t denominator_;
 };
 
-// sum(coefficients[name] * name) = constant
+// Names are numbered as they're first seen, so equations can refer to them by number.
+class Names {
+public:
+    int id_of(const std::string& name) {
+        return ids_.try_emplace(name, static_cast<int>(ids_.size())).first->second;
+    }
+
+    std::optional<int> find(const std::string& name) const {
+        const auto it = ids_.find(name);
+        return it == ids_.end() ? std::nullopt : std::optional{it->second};
+    }
+
+    int size() const { return static_cast<int>(ids_.size()); }
+
+private:
+    std::unordered_map<std::string, int> ids_;
+};
+
+struct Term {
+    int name;
+    Fraction coefficient;
+};
+
+// sum(coefficient * name) = constant, with the terms sorted by name and none of them zero.
+// The equations here only have a handful of terms, so a sorted vector beats a map.
 struct Equation {
-    std::map<std::string, Fraction> coefficients;
+    std::vector<Term> terms;
     Fraction constant;
 
-    // this - other * factor
+    // this - other * factor, merging the two sorted lists of terms.
     Equation minus(const Equation& other, Fraction factor) const {
-        Equation result = *this;
-        for (const auto& [name, coefficient] : other.coefficients) {
-            const auto updated = result.coefficients[name] - coefficient * factor;
-            if (updated.is_zero()) result.coefficients.erase(name);
-            else result.coefficients[name] = updated;
+        Equation result;
+        result.terms.reserve(terms.size() + other.terms.size());
+        auto add = [&](int name, Fraction coefficient) {
+            if (!coefficient.is_zero()) result.terms.push_back({name, coefficient});
+        };
+        auto a = terms.begin();
+        auto b = other.terms.begin();
+        while (a != terms.end() || b != other.terms.end()) {
+            if (b == other.terms.end() || (a != terms.end() && a->name < b->name)) {
+                add(a->name, a->coefficient);
+                ++a;
+            } else if (a == terms.end() || b->name < a->name) {
+                add(b->name, -(b->coefficient * factor));
+                ++b;
+            } else {
+                add(a->name, a->coefficient - b->coefficient * factor);
+                ++a;
+                ++b;
+            }
         }
         result.constant = constant - other.constant * factor;
         return result;
@@ -184,82 +230,121 @@ struct Equation {
 
     Equation divided_by(Fraction divisor) const {
         Equation result = *this;
-        for (auto& [name, coefficient] : result.coefficients) coefficient = coefficient / divisor;
+        for (auto& term : result.terms) term.coefficient = term.coefficient / divisor;
         result.constant = constant / divisor;
         return result;
     }
 };
 
-// Builds coefficients, adding up repeated names (e.g. "G is +0,-0 from G") and dropping zeros.
-std::map<std::string, Fraction> combine(std::initializer_list<std::pair<std::string, Fraction>> terms) {
-    std::map<std::string, Fraction> result;
-    for (const auto& [name, coefficient] : terms) result[name] = result[name] + coefficient;
-    std::erase_if(result, [](const auto& term) { return term.second.is_zero(); });
+// Builds an equation's terms, adding up repeated names (e.g. "G is +0,-0 from G") and
+// dropping zeros.
+std::vector<Term> combine(std::initializer_list<Term> terms) {
+    std::vector<Term> result;
+    for (const auto& term : terms) {
+        const auto it = std::ranges::find(result, term.name, &Term::name);
+        if (it == result.end()) result.push_back(term);
+        else it->coefficient = it->coefficient + term.coefficient;
+    }
+    std::erase_if(result, [](const Term& term) { return term.coefficient.is_zero(); });
+    std::ranges::sort(result, {}, &Term::name);
     return result;
 }
 
 using Axis = int Vector2D::*;
 
-Equation to_equation(const Instruction& instruction, Axis axis) {
+Equation to_equation(const Instruction& instruction, Axis axis, Names& names) {
     struct Visitor {
         Axis axis;
+        Names& names;
         // A is at 3,5  ->  A = 3
         Equation operator()(const Location& i) const {
-            return {combine({{i.id, 1}}), i.location.*axis};
+            return {combine({{names.id_of(i.id), 1}}), i.location.*axis};
         }
         // B is +2,-1 from A  ->  B - A = 2
         Equation operator()(const Displacement& i) const {
-            return {combine({{i.id, 1}, {i.relative_to, -1}}), i.displacement.*axis};
+            return {combine({{names.id_of(i.id), 1}, {names.id_of(i.relative_to), -1}}), i.displacement.*axis};
         }
         // C is between A and B  ->  2C - A - B = 0  (doubled, so no rounding)
         Equation operator()(const HalfwayBetween& i) const {
-            return {combine({{i.id, 2}, {i.first, -1}, {i.second, -1}}), 0};
+            return {combine({{names.id_of(i.id), 2}, {names.id_of(i.first), -1}, {names.id_of(i.second), -1}}), 0};
         }
     };
-    return std::visit(Visitor{axis}, instruction);
+    return std::visit(Visitor{axis, names}, instruction);
 }
 
-// Exact sparse Gauss-Jordan elimination. Equations that contradict earlier ones (0 = c)
-// or are redundant (0 = 0) are skipped. Returns the value of `name` if the equations pin
-// it down to a single value.
-std::optional<Fraction> solve_axis_for(const std::vector<Instruction>& instructions, Axis axis,
-                                       const std::string& name) {
-    // pivot name -> row normalised so the pivot's coefficient is 1, kept fully reduced:
-    // no pivot name appears in any other pivot row.
-    std::map<std::string, Equation> pivot_rows;
+// Exact sparse Gaussian elimination, taking the equations in order. Equations that contradict
+// earlier ones (reducing to 0 = c) or are redundant (0 = 0) are skipped. Returns the value of
+// `name` if the equations pin it down to a single value.
+class Solver {
+public:
+    explicit Solver(int num_names) : pivot_rows_(num_names), pivot_order_(num_names, not_a_pivot) {}
 
-    for (const auto& instruction : instructions) {
-        // Eliminate every existing pivot from the new equation.
-        auto row = to_equation(instruction, axis);
-        std::vector<std::string> pivots_in_row;
-        for (const auto& [n, _] : row.coefficients) {
-            if (pivot_rows.contains(n)) pivots_in_row.push_back(n);
-        }
-        for (const auto& pivot : pivots_in_row) {
-            if (const auto it = row.coefficients.find(pivot); it != row.coefficients.end()) {
-                row = row.minus(pivot_rows.at(pivot), it->second);
-            }
-        }
+    void add(Equation row) {
+        eliminate_pivots(row, no_name);
+        if (row.terms.empty()) return;  // contradictory or redundant
 
-        if (row.coefficients.empty()) continue;  // contradictory or redundant
-
-        // Any name left in the row is not yet a pivot, so take the first.
-        const auto pivot = row.coefficients.begin()->first;
-        auto normalised = row.divided_by(row.coefficients.begin()->second);
-
-        // Back-substitute into existing pivot rows to keep everything fully reduced.
-        for (auto& [_, existing] : pivot_rows) {
-            if (const auto it = existing.coefficients.find(pivot); it != existing.coefficients.end()) {
-                existing = existing.minus(normalised, it->second);
-            }
-        }
-        pivot_rows.emplace(pivot, std::move(normalised));
+        // No name left in the row is a pivot yet, so take the first. Rows are only reduced
+        // by the pivots that existed when they were added, so a pivot's row can contain
+        // later pivots, but never earlier ones.
+        const int pivot = row.terms.front().name;
+        pivot_rows_[pivot] = row.divided_by(row.terms.front().coefficient);
+        pivot_order_[pivot] = next_order_++;
     }
 
-    // A pivot is determined when its row has no other names left in it.
-    const auto it = pivot_rows.find(name);
-    if (it == pivot_rows.end() || it->second.coefficients.size() != 1) return std::nullopt;
-    return it->second.constant;
+    std::optional<Fraction> value_of(int name) const {
+        // A name that isn't a pivot is free to take any value.
+        if (pivot_order_[name] == not_a_pivot) return std::nullopt;
+
+        // Substitute away the other pivots in its row. It's determined if nothing else is left.
+        auto row = pivot_rows_[name];
+        eliminate_pivots(row, name);
+        if (row.terms.size() != 1) return std::nullopt;
+        return row.constant;
+    }
+
+private:
+    static constexpr int not_a_pivot = -1;
+    static constexpr int no_name = -1;
+
+    // Removes every pivot except `keep` from the row, earliest pivot first. Each pivot row
+    // only brings in later pivots, so this always finishes.
+    void eliminate_pivots(Equation& row, int keep) const {
+        while (true) {
+            const Term* earliest = nullptr;
+            for (const auto& term : row.terms) {
+                const int order = pivot_order_[term.name];
+                if (term.name != keep && order != not_a_pivot &&
+                    (earliest == nullptr || order < pivot_order_[earliest->name])) {
+                    earliest = &term;
+                }
+            }
+            if (earliest == nullptr) return;
+            row = row.minus(pivot_rows_[earliest->name], earliest->coefficient);
+        }
+    }
+
+    // For each name that's a pivot: its row, normalised so its own coefficient is 1, and
+    // the order in which it became a pivot.
+    std::vector<Equation> pivot_rows_;
+    std::vector<int> pivot_order_;
+    int next_order_ = 0;
+};
+
+std::optional<Fraction> solve_axis_for(const std::vector<Instruction>& instructions, Axis axis,
+                                       const std::string& name) {
+    Names names;
+    std::vector<Equation> equations;
+    equations.reserve(instructions.size());
+    for (const auto& instruction : instructions) {
+        equations.push_back(to_equation(instruction, axis, names));
+    }
+
+    const auto id = names.find(name);
+    if (!id) return std::nullopt;
+
+    Solver solver{names.size()};
+    for (auto& equation : equations) solver.add(std::move(equation));
+    return solver.value_of(*id);
 }
 
 } // namespace

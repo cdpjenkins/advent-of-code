@@ -47,3 +47,9 @@ TEST_CASE("Day 05 bksp instruction removes rightmost digit") {
     CHECK(apply_instruction(25, "[bksp]") == 2);
     CHECK(apply_instruction(2, "[bksp]") == 0);
 }
+
+TEST_CASE("Day 05 part 2 when the first round doesn't keep 0") {
+    // {0} -> {9} -> {99} -> {999} -> {9999} -> {9999}: earlier numbers drop out of the state,
+    // so this isn't the same as summing everything reachable from 0 (0+9+99+999+9999).
+    CHECK(day05_part2("[9]") == 9999);
+}

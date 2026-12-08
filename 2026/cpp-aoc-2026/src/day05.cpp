@@ -80,13 +80,44 @@ int day05_part1(std::string_view input) {
     return sum(state);
 }
 
-int day05_part2(std::string_view input) {
-    const auto instructions = split(input, " ");
+namespace {
 
+// Apply every instruction to the whole state, round after round, until it stops changing.
+int part2_by_rounds(const std::vector<std::string>& instructions) {
     State state{0};
     while (true) {
         auto next = next_state(state, instructions, apply_instruction_limiting_to_four_digits);
         if (next == state) return sum(state);
         state = std::move(next);
     }
+}
+
+// Everything reachable from 0, expanding each number only once.
+int part2_by_search(const std::vector<std::string>& instructions) {
+    State reached{0};
+    std::vector<int> to_expand{0};
+    while (!to_expand.empty()) {
+        const int x = to_expand.back();
+        to_expand.pop_back();
+        for (const auto& instruction : instructions) {
+            const int result = apply_instruction_limiting_to_four_digits(x, instruction);
+            if (reached.insert(result).second) to_expand.push_back(result);
+        }
+    }
+    return sum(reached);
+}
+
+} // namespace
+
+// Each round's state is the union of every instruction applied to every number in the
+// previous state, so a bigger state always leads to a bigger next state. Hence, if the first
+// round keeps 0 (e.g. "[bksp]" maps 0 to 0), every round contains the one before, and the
+// state it settles on is simply every number reachable from 0. Searching for those expands
+// each number once, rather than re-applying every instruction to every number each round.
+// Otherwise numbers can drop out of the state, so fall back to doing it round by round.
+int day05_part2(std::string_view input) {
+    const auto instructions = split(input, " ");
+
+    const auto first_round = next_state(State{0}, instructions, apply_instruction_limiting_to_four_digits);
+    return first_round.contains(0) ? part2_by_search(instructions) : part2_by_rounds(instructions);
 }

@@ -33,8 +33,20 @@ cd atari-build
 make              # builds aoc.tos and aoc_test.ttp for a plain 68000
 make test         # runs aoc_test.ttp in Hatari; exit status is the test result
 make run          # runs aoc.tos (all days) in Hatari
-make CPU=-m68030  # or target a faster CPU (e.g. Falcon / TT)
 make clean
+```
+
+The 68000 build runs on every Atari, including the Falcon and TT, so it's the one to use.
+Building for a later CPU (`make CPU=-m68030`) links the toolchain's `m68020-60` libraries,
+which need an FPU: on a machine without one (such as a stock Falcon) the program refuses to
+start, and `-msoft-float` doesn't avoid this. It isn't faster anyway: day 3 part 2 took
+37.5 s built for the 68030 on a 16 MHz Falcon with an FPU, against 35.7 s for the 68000
+build (before that day was optimised).
+
+To try the programs on an emulated stock Falcon:
+
+```sh
+make test HATARI_MACHINE=falcon HATARI_CPUCLOCK=16
 ```
 
 `make test` / `make run` copy the program and the puzzle inputs into `atari-build/hd/`,

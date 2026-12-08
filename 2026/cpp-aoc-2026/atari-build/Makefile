@@ -12,6 +12,8 @@ CXX       := $(PREFIX)g++
 # Where the Atari binaries look for input files, relative to the current directory there.
 AOC_INPUT_DIR ?= .
 
+# The 68000 build runs on every Atari. Later CPUs (e.g. -m68030) link libraries that need
+# an FPU, so won't start on machines without one, such as a stock Falcon.
 CPU      ?= -m68000
 CXXFLAGS ?= -O2 $(CPU)
 CXXFLAGS += -std=c++23 -Wall -Wextra -I../src -Isrc -MMD -MP

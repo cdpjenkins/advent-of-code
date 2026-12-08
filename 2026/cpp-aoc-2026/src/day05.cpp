@@ -92,19 +92,44 @@ int part2_by_rounds(const std::vector<std::string>& instructions) {
     }
 }
 
+// A set of the numbers part 2 can produce: those at most four characters long, i.e. -999 to
+// 9999. A flag per number makes insertion a single array access, with no allocation.
+class FourDigitSet {
+public:
+    // Adds x, returning false if it was already present.
+    bool insert(int x) {
+        auto& present = present_.at(x - min);
+        if (present) return false;
+        present = true;
+        sum_ += x;
+        return true;
+    }
+
+    int sum() const { return sum_; }
+
+private:
+    static constexpr int min = -999;
+    static constexpr int max = 9999;
+
+    // On the heap, as the Atari's stack is small.
+    std::vector<char> present_ = std::vector<char>(max - min + 1);
+    int sum_ = 0;
+};
+
 // Everything reachable from 0, expanding each number only once.
 int part2_by_search(const std::vector<std::string>& instructions) {
-    State reached{0};
+    FourDigitSet reached;
+    reached.insert(0);
     std::vector<int> to_expand{0};
     while (!to_expand.empty()) {
         const int x = to_expand.back();
         to_expand.pop_back();
         for (const auto& instruction : instructions) {
             const int result = apply_instruction_limiting_to_four_digits(x, instruction);
-            if (reached.insert(result).second) to_expand.push_back(result);
+            if (reached.insert(result)) to_expand.push_back(result);
         }
     }
-    return sum(reached);
+    return reached.sum();
 }
 
 } // namespace

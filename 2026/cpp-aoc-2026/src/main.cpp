@@ -15,6 +15,7 @@
 #include "day05.hpp"
 #include "day06.hpp"
 #include "day07.hpp"
+#include "day08.hpp"
 #include "util.hpp"
 
 #ifdef __MINT__
@@ -44,6 +45,7 @@ const std::map<int, DaySolution> days{
     {5, {answer<day05_part1>, answer<day05_part2>}},
     {6, {answer<day06_part1>, answer<day06_part2>}},
     {7, {answer<day07_part1>, answer<day07_part2>}},
+    {8, {answer<day08_part1>, answer<day08_part2>}},
 };
 
 using Clock = std::chrono::steady_clock;

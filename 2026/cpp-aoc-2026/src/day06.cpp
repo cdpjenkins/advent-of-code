@@ -1,64 +1,119 @@
 #include "day06.hpp"
 
-#include <deque>
+#include <algorithm>
+#include <cctype>
 #include <format>
-#include <unordered_map>
-#include <unordered_set>
+#include <span>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "util.hpp"
+
+// Node numbers are small (up to a few thousand), so everything here is stored in plain arrays
+// indexed by node number, rather than in hash maps. That keeps memory allocations to a handful,
+// which matters on the Atari, where each malloc and free is slow.
 
 namespace {
 
 // Undirected graph. Nodes are kept in order of first appearance in the input (like the
 // Kotlin version's LinkedHashMap), which part 1's tie-breaking and part 2's edge
 // identification depend on.
-struct Graph {
-    std::vector<int> nodes;
-    std::unordered_map<int, std::vector<int>> neighbours;
+class Graph {
+public:
+    explicit Graph(std::string_view input) {
+        const auto edges = parse_edges(input);
 
-    void add_directed_edge(int from, int to) {
-        auto [it, inserted] = neighbours.try_emplace(from);
-        if (inserted) nodes.push_back(from);
-        it->second.push_back(to);
+        // Neighbours are stored together, node after node, with where each node's start.
+        int max_node = 0;
+        for (const auto& [a, b] : edges) max_node = std::max({max_node, a, b});
+        first_neighbour_.assign(max_node + 2, 0);
+        for (const auto& [a, b] : edges) {
+            ++first_neighbour_[a + 1];
+            ++first_neighbour_[b + 1];
+        }
+        for (int node = 0; node <= max_node; ++node) first_neighbour_[node + 1] += first_neighbour_[node];
+
+        neighbours_.resize(first_neighbour_.back());
+        std::vector<int> next = first_neighbour_;
+        for (const auto& [a, b] : edges) {
+            neighbours_[next[a]++] = b;
+            neighbours_[next[b]++] = a;
+        }
     }
 
-    const std::vector<int>& neighbours_of(int node) const {
-        static const std::vector<int> none;
-        const auto it = neighbours.find(node);
-        return it == neighbours.end() ? none : it->second;
+    // Every node, in order of first appearance.
+    const std::vector<int>& nodes() const { return nodes_; }
+
+    // One past the highest node number.
+    int end() const { return static_cast<int>(first_neighbour_.size()) - 1; }
+
+    bool contains(int node) const { return 0 <= node && node < end() && degree(node) > 0; }
+
+    std::span<const int> neighbours(int node) const {
+        return std::span{neighbours_}.subspan(first_neighbour_[node], degree(node));
     }
 
-    std::size_t degree(int node) const { return neighbours_of(node).size(); }
+    int degree(int node) const { return first_neighbour_[node + 1] - first_neighbour_[node]; }
+
+private:
+    // Lines like "5-7,6,2": an edge from the first node to each of the others.
+    std::vector<std::pair<int, int>> parse_edges(std::string_view input) {
+        std::vector<std::pair<int, int>> edges;
+        std::vector<char> seen;
+        auto note = [&](int node) {
+            if (node >= static_cast<int>(seen.size())) seen.resize(node + 1);
+            if (!seen[node]) {
+                seen[node] = 1;
+                nodes_.push_back(node);
+            }
+        };
+
+        for (const auto line : lines(input)) {
+            std::size_t pos = 0;
+            const int source = read_node(line, pos);
+            expect(line, pos, '-');
+            note(source);
+            std::size_t first_edge = edges.size();
+            do {
+                edges.emplace_back(source, read_node(line, pos));
+            } while (pos < line.size() && line[pos++] == ',');
+            if (pos != line.size()) throw std::invalid_argument("Invalid line: " + std::string{line});
+            for (std::size_t i = first_edge; i < edges.size(); ++i) note(edges[i].second);
+        }
+        return edges;
+    }
+
+    static int read_node(std::string_view line, std::size_t& pos) {
+        const std::size_t start = pos;
+        while (pos < line.size() && std::isdigit(static_cast<unsigned char>(line[pos]))) ++pos;
+        return parse_int<int>(line.substr(start, pos - start));
+    }
+
+    static void expect(std::string_view line, std::size_t& pos, char c) {
+        if (pos >= line.size() || line[pos] != c) throw std::invalid_argument("Invalid line: " + std::string{line});
+        ++pos;
+    }
+
+    std::vector<int> nodes_;
+    std::vector<int> first_neighbour_;
+    std::vector<int> neighbours_;
 };
 
-Graph parse_graph(std::string_view input) {
-    Graph graph;
-    for (const auto line : lines(input)) {
-        const auto parts = split(line, "-");
-        const int source = parse_int<int>(parts.at(0));
-        std::vector<int> dests;
-        for (const auto& dest : split(parts.at(1), ",")) {
-            dests.push_back(parse_int<int>(dest));
-        }
-        for (const int dest : dests) graph.add_directed_edge(source, dest);
-        for (const int dest : dests) graph.add_directed_edge(dest, source);
+// Multi-source breadth-first search: distance from the nearest source to every node, indexed
+// by node number (-1 for unreachable).
+std::vector<int> bfs(const Graph& graph, std::span<const int> sources) {
+    std::vector<int> distances(graph.end(), -1);
+    std::vector<int> queue;
+    queue.reserve(graph.nodes().size());
+    for (const int source : sources) {
+        distances[source] = 0;
+        queue.push_back(source);
     }
-    return graph;
-}
 
-// Multi-source breadth-first search: distance from the nearest source to every node
-// (-1 for unreachable).
-std::unordered_map<int, int> bfs(const Graph& graph, const std::vector<int>& sources) {
-    std::unordered_map<int, int> distances;
-    for (const int node : graph.nodes) distances[node] = -1;
-    for (const int source : sources) distances[source] = 0;
-
-    std::deque<int> queue(sources.begin(), sources.end());
-    while (!queue.empty()) {
-        const int u = queue.front();
-        queue.pop_front();
-        for (const int v : graph.neighbours_of(u)) {
+    for (std::size_t head = 0; head < queue.size(); ++head) {
+        const int u = queue[head];
+        for (const int v : graph.neighbours(u)) {
             if (distances[v] == -1) {
                 distances[v] = distances[u] + 1;
                 queue.push_back(v);
@@ -68,9 +123,9 @@ std::unordered_map<int, int> bfs(const Graph& graph, const std::vector<int>& sou
     return distances;
 }
 
-std::vector<int> nodes_with_degree(const Graph& graph, std::size_t degree) {
+std::vector<int> nodes_with_degree(const Graph& graph, int degree) {
     std::vector<int> result;
-    for (const int node : graph.nodes) {
+    for (const int node : graph.nodes()) {
         if (graph.degree(node) == degree) result.push_back(node);
     }
     return result;
@@ -79,22 +134,23 @@ std::vector<int> nodes_with_degree(const Graph& graph, std::size_t degree) {
 // Connected components of the subgraph induced by the given nodes, in order of each
 // component's first node.
 std::vector<std::vector<int>> connected_components(const Graph& graph, const std::vector<int>& nodes) {
-    const std::unordered_set<int> in_subgraph(nodes.begin(), nodes.end());
-    std::unordered_set<int> visited;
+    std::vector<char> in_subgraph(graph.end());
+    for (const int node : nodes) in_subgraph[node] = 1;
+    std::vector<char> visited(graph.end());
     std::vector<std::vector<int>> components;
 
     for (const int start : nodes) {
-        if (!visited.insert(start).second) continue;
+        if (visited[start]) continue;
+        visited[start] = 1;
 
+        // The component doubles as the breadth-first search's queue.
         auto& component = components.emplace_back();
-        std::deque<int> queue{start};
-        while (!queue.empty()) {
-            const int node = queue.front();
-            queue.pop_front();
-            component.push_back(node);
-            for (const int neighbour : graph.neighbours_of(node)) {
-                if (in_subgraph.contains(neighbour) && visited.insert(neighbour).second) {
-                    queue.push_back(neighbour);
+        component.push_back(start);
+        for (std::size_t head = 0; head < component.size(); ++head) {
+            for (const int neighbour : graph.neighbours(component[head])) {
+                if (in_subgraph[neighbour] && !visited[neighbour]) {
+                    visited[neighbour] = 1;
+                    component.push_back(neighbour);
                 }
             }
         }
@@ -102,24 +158,30 @@ std::vector<std::vector<int>> connected_components(const Graph& graph, const std
     return components;
 }
 
+int distance_to(const Graph& graph, std::span<const int> sources, int node) {
+    if (!graph.contains(node)) throw std::out_of_range(std::format("No node {}", node));
+    return bfs(graph, sources)[node];
+}
+
 } // namespace
 
 // The node furthest from all of the grid's corners (the nodes with only two neighbours).
 int day06_part1(std::string_view input) {
-    const auto graph = parse_graph(input);
+    const Graph graph{input};
+    if (graph.nodes().empty()) throw std::invalid_argument("Empty graph");
     const auto distances = bfs(graph, nodes_with_degree(graph, 2));
 
     // Last node with the greatest distance, matching Kotlin's sortedBy { }.last().
-    int furthest = graph.nodes.front();
-    for (const int node : graph.nodes) {
-        if (distances.at(node) >= distances.at(furthest)) furthest = node;
+    int furthest = graph.nodes().front();
+    for (const int node : graph.nodes()) {
+        if (distances[node] >= distances[furthest]) furthest = node;
     }
     return furthest;
 }
 
 // Coordinates of node 2026, found from its distance to the left and top edges of the grid.
 std::string day06_part2(std::string_view input) {
-    const auto graph = parse_graph(input);
+    const Graph graph{input};
 
     // Non-corner nodes on the edge of the grid have three neighbours. The edges are the
     // connected components of those nodes.
@@ -132,7 +194,7 @@ std::string day06_part2(std::string_view input) {
     const auto& left_edge = components.at(0);
     const auto& top_edge = components.at(1);
 
-    const int x = bfs(graph, left_edge).at(2026) + x0;
-    const int y = bfs(graph, top_edge).at(2026) + y0;
+    const int x = distance_to(graph, left_edge, 2026) + x0;
+    const int y = distance_to(graph, top_edge, 2026) + y0;
     return std::format("{},{}", x, y);
 }

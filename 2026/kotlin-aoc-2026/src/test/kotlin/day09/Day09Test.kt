@@ -15,8 +15,24 @@ private fun part1(input: List<String>): Long {
 }
 
 private fun part2(input: List<String>): Int {
+
+
     return 123
 }
+
+val shapesForConnections = mapOf(
+    setOf(Vector2D(0, 1), Vector2D(0, -1)) to '|',
+    setOf(Vector2D(-1, 0), Vector2D(1, 0)) to '-',
+    setOf(Vector2D(0, 1), Vector2D(1, 0)) to 'F',
+    setOf(Vector2D(-1, 0), Vector2D(0, 1)) to '7',
+    setOf(Vector2D(0, -1), Vector2D(1, 0)) to 'L',
+    setOf(Vector2D(0, -1), Vector2D(-1, 0)) to 'J',
+)
+
+val connectionsForShapes =
+    shapesForConnections.entries.associateBy({ it.value }) { it.key } +
+            ('.' to emptySet()) +
+            ('#' to emptySet())
 
 class Mainboard(val grid: Array<CharArray>) {
     val width = grid.size
@@ -27,6 +43,9 @@ class Mainboard(val grid: Array<CharArray>) {
             (0 until width).asSequence().map { x ->
                 Vector2D(x, y)
             }}
+
+
+
 
     fun toPrintableString(): String =
         grid.map { it.joinToString("") }
@@ -64,39 +83,31 @@ class Mainboard(val grid: Array<CharArray>) {
     ).filter(::inBounds)
 
     fun tryToDeduceTrace(pos: Vector2D): Char {
-        val neighbours = listOf(
-            pos + Vector2D(1, 0),
-            pos + Vector2D(-1, 0),
-            pos + Vector2D(0, 1),
-            pos + Vector2D(0, -1)
-        )
-
-        val possibleNeighbours = neighbours
-            .filter { inBounds(it) }
-            .filter { squareAt(it).canConnectTo(pos - it) }
-            .toSet()
-
-        val stons = mapOf(
-            setOf(Vector2D(0, 1), Vector2D(0, -1)) to '|',
-            setOf(Vector2D(-1, 0), Vector2D(1, 0)) to '-',
-            setOf(Vector2D(0, 1), Vector2D(1, 0)) to 'F',
-            setOf(Vector2D(-1, 0), Vector2D(0, 1)) to '7',
-            setOf(Vector2D(0, -1), Vector2D(1, 0)) to 'L',
-            setOf(Vector2D(0, -1), Vector2D(-1, 0)) to 'J',
-        )
+        val possibleNeighbours = possibleNeighboursOf(pos)
 
         if (possibleNeighbours.size == 2) {
-            return stons[possibleNeighbours.map { it - pos}.toSet() ] ?: throw IllegalStateException("urgh how did we get here???")
+            return shapesForConnections[possibleNeighbours.map { it - pos}.toSet() ] ?: throw IllegalStateException("urgh how did we get here???")
         }
 
-        val compulsaryNeighbours = possibleNeighbours
-            .filter { squareAt(it).mustConnectTo(pos - it) }
-            .toSet()
-        if (compulsaryNeighbours.size == 2) {
-            return stons[compulsaryNeighbours.map { it - pos}.toSet() ] ?: throw IllegalStateException("urgh this is even worse!!!")
+        val mandatoryNeighbours = mandatoryNeighboursOf(pos)
+        if (mandatoryNeighbours.size == 2) {
+            return shapesForConnections[mandatoryNeighbours.map { it - pos}.toSet() ] ?: throw IllegalStateException("urgh this is even worse!!!")
         }
 
         return '.'
+    }
+
+    private fun mandatoryNeighboursOf(pos: Vector2D): Set<Vector2D> = possibleNeighboursOf(pos)
+        .filter { squareAt(it).mustConnectTo(pos - it) }
+        .toSet()
+
+    private fun possibleNeighboursOf(pos: Vector2D): Set<Vector2D> {
+        val neighbours = neighboursOf(pos)
+
+        val possibleNeighbours = neighbours
+            .filter { squareAt(it).canConnectTo(pos - it) }
+            .toSet()
+        return possibleNeighbours
     }
 
     private fun inBounds(d1: Vector2D): Boolean = d1.x in 0..<width && d1.y in 0..<height
@@ -131,6 +142,11 @@ class Mainboard(val grid: Array<CharArray>) {
         return totalCost
     }
 
+    fun deduce() {
+        val boardSton = fillInDamagedTraces()
+
+        val squareToGuess = boardSton.squares.first { squareAt(it) == '.' }
+    }
 
     companion object {
         fun of(input: List<String>): Mainboard {
@@ -143,39 +159,8 @@ class Mainboard(val grid: Array<CharArray>) {
     }
 }
 
-private fun Char.canConnectTo(relativePosition: Vector2D): Boolean {
-
-    return when (this) {
-        'F' -> relativePosition in setOf(Vector2D(1, 0), Vector2D(0, 1))
-        '7' -> relativePosition in setOf(Vector2D(-1, 0), Vector2D(0, 1))
-        'L' -> relativePosition in setOf(Vector2D(1, 0), Vector2D(0, -1))
-        'J' -> relativePosition in setOf(Vector2D(-1, 0), Vector2D(0, -1))
-        '-' -> relativePosition in setOf(Vector2D(-1, 0), Vector2D(1, 0))
-        '|' -> relativePosition in setOf(Vector2D(0, -1), Vector2D(0, 1))
-        '.' -> true
-        '#' -> false
-        else -> {
-
-            println(this)
-
-            throw IllegalStateException()
-        }
-    }
-}
-
-private fun Char.mustConnectTo(relativePosition: Vector2D): Boolean {
-    return when (this) {
-        'F' -> relativePosition in setOf(Vector2D(1, 0), Vector2D(0, 1))
-        '7' -> relativePosition in setOf(Vector2D(-1, 0), Vector2D(0, 1))
-        'L' -> relativePosition in setOf(Vector2D(1, 0), Vector2D(0, -1))
-        'J' -> relativePosition in setOf(Vector2D(-1, 0), Vector2D(0, -1))
-        '|' -> relativePosition in setOf(Vector2D(0, -1), Vector2D(0, 1))
-        '-' -> relativePosition in setOf(Vector2D(-1, 0), Vector2D(1, 0))
-        '.' -> false
-        '#' -> false
-        else -> throw IllegalStateException("Invalid character: $this")
-    }
-}
+private fun Char.canConnectTo(relativePosition: Vector2D) = this == '.' || this.mustConnectTo(relativePosition)
+private fun Char.mustConnectTo(relativePosition: Vector2D) = relativePosition in connectionsForShapes[this]!!
 
 class Day09Test {
     @Test
@@ -300,6 +285,11 @@ class Day09Test {
         )
 
         mainboard.tryToDeduceTrace(Vector2D(1, 0)) shouldBe '-'
+    }
+
+    @Test
+    fun `can deduce final board for test input`() {
+        Mainboard.of(testInput).deduce()
     }
 }
 

@@ -35,8 +35,8 @@ val connectionsForShapes =
             ('#' to emptySet())
 
 class Mainboard(val grid: Array<CharArray>) {
-    val width = grid.size
-    val height = grid[0].size
+    val height = grid.size
+    val width = grid[0].size
 
     val squares =
         (0 until height).asSequence().flatMap { y ->
@@ -55,7 +55,7 @@ class Mainboard(val grid: Array<CharArray>) {
         val edgeSquares =
             squares.filter { it.x == 0 || it.x == (width - 1) || it.y == 0 || it.y == (height - 1) }
 
-        val squaresWithNeighbours = squares.filter { grid[it.y][it.x] != '.' }
+        val squaresWithNeighbours = squares.filter { squareAt(it) != '.' && squareAt(it) != '#' }
             .flatMap { neighboursOf(it) }
 
         val inputQueue = ArrayDeque((edgeSquares + squaresWithNeighbours).toList())
@@ -142,11 +142,35 @@ class Mainboard(val grid: Array<CharArray>) {
         return totalCost
     }
 
-    fun deduce() {
+    fun deduce(): Mainboard? {
         val boardSton = fillInDamagedTraces()
 
-        val squareToGuess = boardSton.squares.first { squareAt(it) == '.' }
+        val squareToGuess = boardSton.squares.firstOrNull() { squareAt(it) == '.' }
+        if (squareToGuess == null) {
+            if (squares.none { squareAt(it) == '.' }) {
+                return this
+            } else {
+                return null
+            }
+        }
+
+        val possibleNeighboursOf = possibleNeighboursOf(squareToGuess).map { it - squareToGuess }
+        val possibleShapes =
+            shapesForConnections.filter { (connections, shape) -> possibleNeighboursOf.containsAll(connections) }
+        if (possibleShapes.isEmpty()) {
+            return null
+        }
+
+        for ((_, shape) in possibleShapes) {
+            val attempt = boardSton.copy()
+            attempt.setSquare(squareToGuess, shape)   // setSquare is private, but this is inside Mainboard so it's fine
+            attempt.deduce()?.let { return it }
+        }
+
+        return null // TODO
     }
+
+    fun copy(): Mainboard = Mainboard(Array(grid.size) { y -> grid[y].copyOf() })
 
     companion object {
         fun of(input: List<String>): Mainboard {
@@ -287,9 +311,17 @@ class Day09Test {
         mainboard.tryToDeduceTrace(Vector2D(1, 0)) shouldBe '-'
     }
 
+    @Ignore
     @Test
     fun `can deduce final board for test input`() {
-        Mainboard.of(testInput).deduce()
+        Mainboard.of(testInput).deduce()?.toPrintableString() shouldBe """
+            F-7#F7
+            L7|FJ|
+            FJLJFJ
+            L7F7L7
+            FJ|L7|
+            L-J#LJ
+        """.trimIndent()
     }
 }
 

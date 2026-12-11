@@ -14,10 +14,14 @@ private fun part1(input: List<String>): Long {
     return mainboard.printTime()
 }
 
-private fun part2(input: List<String>): Int {
+private fun part2(input: List<String>): Long? {
 
+    val mainboard = Mainboard.of(input)
 
-    return 123
+    val filledInBoard = mainboard.deduce()
+
+    return filledInBoard?.printTime()
+
 }
 
 val shapesForConnections = mapOf(
@@ -55,7 +59,7 @@ class Mainboard(val grid: Array<CharArray>) {
         val edgeSquares =
             squares.filter { it.x == 0 || it.x == (width - 1) || it.y == 0 || it.y == (height - 1) }
 
-        val squaresWithNeighbours = squares.filter { squareAt(it) != '.' && squareAt(it) != '#' }
+        val squaresWithNeighbours = squares.filter { squareAt(it) != '.' }
             .flatMap { neighboursOf(it) }
 
         val inputQueue = ArrayDeque((edgeSquares + squaresWithNeighbours).toList())
@@ -145,18 +149,24 @@ class Mainboard(val grid: Array<CharArray>) {
     fun deduce(): Mainboard? {
         val boardSton = fillInDamagedTraces()
 
-        val squareToGuess = boardSton.squares.firstOrNull() { squareAt(it) == '.' }
-        if (squareToGuess == null) {
-            if (squares.none { squareAt(it) == '.' }) {
-                return this
-            } else {
-                return null
-            }
+        // A previous guess has made this board impossible, so backtrack straight away
+        if (boardSton.hasContradiction()) {
+            return null
         }
 
-        val possibleNeighboursOf = possibleNeighboursOf(squareToGuess).map { it - squareToGuess }
+        val squareToGuess = boardSton.squares.firstOrNull() { boardSton.squareAt(it) == '.' }
+        if (squareToGuess == null) {
+            return if (boardSton.isSingleLoop()) boardSton else null
+        }
+
+        val possibleNeighboursOf = boardSton.possibleNeighboursOf(squareToGuess).map { it - squareToGuess }
+        val mandatoryNeighboursOf = boardSton.mandatoryNeighboursOf(squareToGuess).map { it - squareToGuess }
+        // A shape may only point at neighbours that can connect back, and must point at
+        // every neighbour that already points at this square
         val possibleShapes =
-            shapesForConnections.filter { (connections, shape) -> possibleNeighboursOf.containsAll(connections) }
+            shapesForConnections.filter { (connections, shape) ->
+                possibleNeighboursOf.containsAll(connections) && connections.containsAll(mandatoryNeighboursOf)
+            }
         if (possibleShapes.isEmpty()) {
             return null
         }
@@ -171,6 +181,43 @@ class Mainboard(val grid: Array<CharArray>) {
     }
 
     fun copy(): Mainboard = Mainboard(Array(grid.size) { y -> grid[y].copyOf() })
+
+    /**
+     * True if some empty square can no longer be filled: either fewer than 2 neighbours
+     * could connect to it (no shape fits), or more than 2 neighbours already point at it.
+     */
+    fun hasContradiction(): Boolean =
+        squares.any { pos ->
+            squareAt(pos) == '.' &&
+                (possibleNeighboursOf(pos).size < 2 || mandatoryNeighboursOf(pos).size > 2)
+        }
+
+    fun isSingleLoop(): Boolean {
+        val pieces = squares.filter { squareAt(it) != '#' }.toList()
+        if (pieces.isEmpty()) return false
+
+        val allConnectionsMatch = pieces.all { pos ->
+            connectionsOf(pos).all { direction ->
+                val neighbour = pos + direction
+                inBounds(neighbour) && squareAt(neighbour).mustConnectTo(Vector2D(0, 0) - direction)
+            }
+        }
+        if (!allConnectionsMatch) return false
+
+        val visited = mutableSetOf<Vector2D>()
+        val toVisit = ArrayDeque(listOf(pieces.first()))
+        while (toVisit.isNotEmpty()) {
+            val pos = toVisit.removeFirst()
+            if (visited.add(pos)) {
+                toVisit.addAll(connectionsOf(pos).map { pos + it })
+            }
+        }
+
+        return visited.size == pieces.size
+    }
+
+    private fun connectionsOf(pos: Vector2D): Set<Vector2D> =
+        connectionsForShapes[squareAt(pos)] ?: throw IllegalStateException("unexpected character ${squareAt(pos)}")
 
     companion object {
         fun of(input: List<String>): Mainboard {
@@ -221,16 +268,15 @@ class Day09Test {
         part1(readInputFileToList("day09.txt")) shouldBe 7962637561
     }
 
-    @Ignore
     @Test
     fun `part 2 with test input`() {
-        part2(testInput) shouldBe -1
+        part2(largerTestInput) shouldBe 2663193
     }
 
-    @Ignore
+    @Ignore // this is much too slow and needs improving
     @Test
     fun `part 2 with real input`() {
-        part2(readInputFileToList("day_template.txt")) shouldBe -1
+        part2(readInputFileToList("day09.txt")) shouldBe -1
     }
 
     @Test
@@ -311,7 +357,6 @@ class Day09Test {
         mainboard.tryToDeduceTrace(Vector2D(1, 0)) shouldBe '-'
     }
 
-    @Ignore
     @Test
     fun `can deduce final board for test input`() {
         Mainboard.of(testInput).deduce()?.toPrintableString() shouldBe """
@@ -333,4 +378,18 @@ val testInput =
         L..7..
         ......
         ...#..
+    """.trimIndent().lines()
+
+val largerTestInput =
+    """
+        ..........
+        .|.F..|...
+        ..|....-..
+        ...L.F-..J
+        L...#...-.
+        .....-...|
+        ..7#L..|..
+        |.........
+        ..||..-.-.
+        ..........
     """.trimIndent().lines()

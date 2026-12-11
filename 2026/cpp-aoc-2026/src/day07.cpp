@@ -1,6 +1,7 @@
 #include "day07.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <format>
 #include <numeric>
@@ -43,29 +44,48 @@ const std::string& id_of(const Instruction& instruction) {
     return std::visit([](const auto& i) -> const std::string& { return i.id; }, instruction);
 }
 
+// Splits a line on single spaces into at most max_words words, without allocating (as
+// split() would). Returns the number of words, or max_words + 1 if there are more.
+template <std::size_t max_words>
+std::size_t split_words(std::string_view line, std::array<std::string_view, max_words>& words) {
+    std::size_t count = 0;
+    while (true) {
+        const auto space = line.find(' ');
+        if (count == max_words) return max_words + 1;
+        words[count++] = line.substr(0, space);
+        if (space == std::string_view::npos) return count;
+        line.remove_prefix(space + 1);
+    }
+}
+
 Vector2D parse_vector(std::string_view str) {
-    const auto parts = split(str, ",");
-    if (parts.size() != 2) throw std::invalid_argument("Invalid coordinates: " + std::string{str});
-    return {parse_int<int>(parts[0]), parse_int<int>(parts[1])};
+    const auto comma = str.find(',');
+    if (comma == std::string_view::npos || str.find(',', comma + 1) != std::string_view::npos) {
+        throw std::invalid_argument("Invalid coordinates: " + std::string{str});
+    }
+    return {parse_int<int>(str.substr(0, comma)), parse_int<int>(str.substr(comma + 1))};
 }
 
 Instruction parse_instruction(std::string_view line) {
-    const auto words = split(line, " ");
-    if (words.size() == 4 && words[1] == "is" && words[2] == "at") {
-        return Location{words[0], parse_vector(words[3])};
+    std::array<std::string_view, 6> words;
+    const auto count = split_words(line, words);
+    if (count == 4 && words[1] == "is" && words[2] == "at") {
+        return Location{std::string{words[0]}, parse_vector(words[3])};
     }
-    if (words.size() == 5 && words[1] == "is" && words[3] == "from") {
-        return Displacement{words[0], words[4], parse_vector(words[2])};
+    if (count == 5 && words[1] == "is" && words[3] == "from") {
+        return Displacement{std::string{words[0]}, std::string{words[4]}, parse_vector(words[2])};
     }
-    if (words.size() == 6 && words[1] == "is" && words[2] == "between" && words[4] == "and") {
-        return HalfwayBetween{words[0], words[3], words[5]};
+    if (count == 6 && words[1] == "is" && words[2] == "between" && words[4] == "and") {
+        return HalfwayBetween{std::string{words[0]}, std::string{words[3]}, std::string{words[5]}};
     }
     throw std::invalid_argument("Invalid input: " + std::string{line});
 }
 
 std::vector<Instruction> parse_instructions(std::string_view input) {
+    const auto input_lines = lines(input);
     std::vector<Instruction> instructions;
-    for (const auto line : lines(input)) {
+    instructions.reserve(input_lines.size());
+    for (const auto line : input_lines) {
         instructions.push_back(parse_instruction(line));
     }
     return instructions;
@@ -173,22 +193,60 @@ private:
     int64_t denominator_;
 };
 
-// Names are numbered as they're first seen, so equations can refer to them by number.
+// Packs a name of 1 to 12 capital letters into a number, 5 bits per letter (A = 1, so no
+// two names pack the same), so that names can be sorted and compared as plain integers.
+std::uint64_t pack_name(std::string_view name) {
+    if (name.empty() || name.size() > 12) throw std::invalid_argument("Unsupported name: " + std::string{name});
+    std::uint64_t packed = 0;
+    for (const char c : name) {
+        if (c < 'A' || c > 'Z') throw std::invalid_argument("Unsupported name: " + std::string{name});
+        packed = packed << 5 | static_cast<std::uint64_t>(c - 'A' + 1);
+    }
+    return packed;
+}
+
+// Numbers every name in the instructions, so that equations can refer to names by number.
+// The names are packed into integers, sorted, and numbered by their position in that list:
+// no hashing (slow on a 68000, with no 32-bit multiply or divide instruction) and only a
+// couple of allocations.
 class Names {
 public:
-    int id_of(const std::string& name) {
-        return ids_.try_emplace(name, static_cast<int>(ids_.size())).first->second;
+    explicit Names(const std::vector<Instruction>& instructions) {
+        for (const auto& instruction : instructions) {
+            std::visit([this](const auto& i) { add_names_in(i); }, instruction);
+        }
+        std::ranges::sort(packed_);
+        const auto [first, last] = std::ranges::unique(packed_);
+        packed_.erase(first, last);
     }
 
-    std::optional<int> find(const std::string& name) const {
-        const auto it = ids_.find(name);
-        return it == ids_.end() ? std::nullopt : std::optional{it->second};
+    // The number of a name that's in the instructions.
+    int id_of(std::string_view name) const { return *find(name); }
+
+    std::optional<int> find(std::string_view name) const {
+        const auto packed = pack_name(name);
+        const auto it = std::ranges::lower_bound(packed_, packed);
+        if (it == packed_.end() || *it != packed) return std::nullopt;
+        return static_cast<int>(it - packed_.begin());
     }
 
-    int size() const { return static_cast<int>(ids_.size()); }
+    int size() const { return static_cast<int>(packed_.size()); }
 
 private:
-    std::unordered_map<std::string, int> ids_;
+    void add_names_in(const Location& i) { packed_.push_back(pack_name(i.id)); }
+
+    void add_names_in(const Displacement& i) {
+        packed_.push_back(pack_name(i.id));
+        packed_.push_back(pack_name(i.relative_to));
+    }
+
+    void add_names_in(const HalfwayBetween& i) {
+        packed_.push_back(pack_name(i.id));
+        packed_.push_back(pack_name(i.first));
+        packed_.push_back(pack_name(i.second));
+    }
+
+    std::vector<std::uint64_t> packed_;
 };
 
 struct Term {
@@ -196,85 +254,92 @@ struct Term {
     Fraction coefficient;
 };
 
-// sum(coefficient * name) = constant, with the terms sorted by name and none of them zero.
-// The equations here only have a handful of terms, so a sorted vector beats a map.
+// The right-hand side of an equation, for each axis.
+struct Constants {
+    Fraction x;
+    Fraction y;
+};
+
+// sum(coefficient * name) = constants, with the terms sorted by name and none of them zero.
+//
+// The x and y equations for an instruction have the same coefficients, and differ only in
+// their constants. So elimination does exactly the same steps on both axes (the same rows
+// become empty, and the same names become pivots), and they can be solved together, with
+// a constant per axis.
 struct Equation {
     std::vector<Term> terms;
-    Fraction constant;
+    Constants constants;
 
-    // this - other * factor, merging the two sorted lists of terms.
-    Equation minus(const Equation& other, Fraction factor) const {
-        Equation result;
-        result.terms.reserve(terms.size() + other.terms.size());
-        auto add = [&](int name, Fraction coefficient) {
-            if (!coefficient.is_zero()) result.terms.push_back({name, coefficient});
-        };
-        auto a = terms.begin();
-        auto b = other.terms.begin();
-        while (a != terms.end() || b != other.terms.end()) {
-            if (b == other.terms.end() || (a != terms.end() && a->name < b->name)) {
-                add(a->name, a->coefficient);
-                ++a;
-            } else if (a == terms.end() || b->name < a->name) {
-                add(b->name, -(b->coefficient * factor));
-                ++b;
-            } else {
-                add(a->name, a->coefficient - b->coefficient * factor);
-                ++a;
-                ++b;
-            }
-        }
-        result.constant = constant - other.constant * factor;
-        return result;
-    }
-
-    Equation divided_by(Fraction divisor) const {
-        Equation result = *this;
-        for (auto& term : result.terms) term.coefficient = term.coefficient / divisor;
-        result.constant = constant / divisor;
-        return result;
+    void divide_by(Fraction divisor) {
+        for (auto& term : terms) term.coefficient = term.coefficient / divisor;
+        constants.x = constants.x / divisor;
+        constants.y = constants.y / divisor;
     }
 };
 
-// Builds an equation's terms, adding up repeated names (e.g. "G is +0,-0 from G") and
-// dropping zeros.
-std::vector<Term> combine(std::initializer_list<Term> terms) {
-    std::vector<Term> result;
-    for (const auto& term : terms) {
-        const auto it = std::ranges::find(result, term.name, &Term::name);
-        if (it == result.end()) result.push_back(term);
-        else it->coefficient = it->coefficient + term.coefficient;
+// result = row - other * factor, merging the two sorted lists of terms. Reuses result's
+// memory, so this doesn't allocate once result is big enough.
+void subtract_multiple(const Equation& row, const Equation& other, Fraction factor, Equation& result) {
+    result.terms.clear();
+    auto add = [&](int name, Fraction coefficient) {
+        if (!coefficient.is_zero()) result.terms.push_back({name, coefficient});
+    };
+    auto a = row.terms.begin();
+    auto b = other.terms.begin();
+    while (a != row.terms.end() || b != other.terms.end()) {
+        if (b == other.terms.end() || (a != row.terms.end() && a->name < b->name)) {
+            add(a->name, a->coefficient);
+            ++a;
+        } else if (a == row.terms.end() || b->name < a->name) {
+            add(b->name, -(b->coefficient * factor));
+            ++b;
+        } else {
+            add(a->name, a->coefficient - b->coefficient * factor);
+            ++a;
+            ++b;
+        }
     }
-    std::erase_if(result, [](const Term& term) { return term.coefficient.is_zero(); });
-    std::ranges::sort(result, {}, &Term::name);
-    return result;
+    result.constants = {row.constants.x - other.constants.x * factor, row.constants.y - other.constants.y * factor};
 }
 
-using Axis = int Vector2D::*;
+// Builds an equation, adding up repeated names (e.g. "G is +0,-0 from G") and dropping zeros.
+Equation make_equation(std::initializer_list<Term> terms, Constants constants) {
+    Equation equation{.terms = {}, .constants = constants};
+    equation.terms.reserve(terms.size());
+    for (const auto& term : terms) {
+        const auto it = std::ranges::find(equation.terms, term.name, &Term::name);
+        if (it == equation.terms.end()) equation.terms.push_back(term);
+        else it->coefficient = it->coefficient + term.coefficient;
+    }
+    std::erase_if(equation.terms, [](const Term& term) { return term.coefficient.is_zero(); });
+    std::ranges::sort(equation.terms, {}, &Term::name);
+    return equation;
+}
 
-Equation to_equation(const Instruction& instruction, Axis axis, Names& names) {
+Equation to_equation(const Instruction& instruction, const Names& names) {
     struct Visitor {
-        Axis axis;
-        Names& names;
-        // A is at 3,5  ->  A = 3
+        const Names& names;
+        // A is at 3,5  ->  A = (3, 5)
         Equation operator()(const Location& i) const {
-            return {combine({{names.id_of(i.id), 1}}), i.location.*axis};
+            return make_equation({{names.id_of(i.id), 1}}, {i.location.x, i.location.y});
         }
-        // B is +2,-1 from A  ->  B - A = 2
+        // B is +2,-1 from A  ->  B - A = (2, -1)
         Equation operator()(const Displacement& i) const {
-            return {combine({{names.id_of(i.id), 1}, {names.id_of(i.relative_to), -1}}), i.displacement.*axis};
+            return make_equation({{names.id_of(i.id), 1}, {names.id_of(i.relative_to), -1}},
+                                 {i.displacement.x, i.displacement.y});
         }
-        // C is between A and B  ->  2C - A - B = 0  (doubled, so no rounding)
+        // C is between A and B  ->  2C - A - B = (0, 0)  (doubled, so no rounding)
         Equation operator()(const HalfwayBetween& i) const {
-            return {combine({{names.id_of(i.id), 2}, {names.id_of(i.first), -1}, {names.id_of(i.second), -1}}), 0};
+            return make_equation({{names.id_of(i.id), 2}, {names.id_of(i.first), -1}, {names.id_of(i.second), -1}},
+                                 {0, 0});
         }
     };
-    return std::visit(Visitor{axis, names}, instruction);
+    return std::visit(Visitor{names}, instruction);
 }
 
 // Exact sparse Gaussian elimination, taking the equations in order. Equations that contradict
-// earlier ones (reducing to 0 = c) or are redundant (0 = 0) are skipped. Returns the value of
-// `name` if the equations pin it down to a single value.
+// earlier ones (reducing to 0 = c) or are redundant (0 = 0) are skipped. Gives the position of
+// a name if the equations pin it down to a single value.
 class Solver {
 public:
     explicit Solver(int num_names) : pivot_rows_(num_names), pivot_order_(num_names, not_a_pivot) {}
@@ -287,11 +352,12 @@ public:
         // by the pivots that existed when they were added, so a pivot's row can contain
         // later pivots, but never earlier ones.
         const int pivot = row.terms.front().name;
-        pivot_rows_[pivot] = row.divided_by(row.terms.front().coefficient);
+        row.divide_by(row.terms.front().coefficient);
+        pivot_rows_[pivot] = std::move(row);
         pivot_order_[pivot] = next_order_++;
     }
 
-    std::optional<Fraction> value_of(int name) const {
+    std::optional<Constants> value_of(int name) {
         // A name that isn't a pivot is free to take any value.
         if (pivot_order_[name] == not_a_pivot) return std::nullopt;
 
@@ -299,7 +365,7 @@ public:
         auto row = pivot_rows_[name];
         eliminate_pivots(row, name);
         if (row.terms.size() != 1) return std::nullopt;
-        return row.constant;
+        return row.constants;
     }
 
 private:
@@ -308,7 +374,7 @@ private:
 
     // Removes every pivot except `keep` from the row, earliest pivot first. Each pivot row
     // only brings in later pivots, so this always finishes.
-    void eliminate_pivots(Equation& row, int keep) const {
+    void eliminate_pivots(Equation& row, int keep) {
         while (true) {
             const Term* earliest = nullptr;
             for (const auto& term : row.terms) {
@@ -319,7 +385,11 @@ private:
                 }
             }
             if (earliest == nullptr) return;
-            row = row.minus(pivot_rows_[earliest->name], earliest->coefficient);
+
+            // Into scratch_, then copied back, so both keep their memory for next time.
+            subtract_multiple(row, pivot_rows_[earliest->name], earliest->coefficient, scratch_);
+            row.terms.assign(scratch_.terms.begin(), scratch_.terms.end());
+            row.constants = scratch_.constants;
         }
     }
 
@@ -328,24 +398,8 @@ private:
     std::vector<Equation> pivot_rows_;
     std::vector<int> pivot_order_;
     int next_order_ = 0;
+    Equation scratch_;
 };
-
-std::optional<Fraction> solve_axis_for(const std::vector<Instruction>& instructions, Axis axis,
-                                       const std::string& name) {
-    Names names;
-    std::vector<Equation> equations;
-    equations.reserve(instructions.size());
-    for (const auto& instruction : instructions) {
-        equations.push_back(to_equation(instruction, axis, names));
-    }
-
-    const auto id = names.find(name);
-    if (!id) return std::nullopt;
-
-    Solver solver{names.size()};
-    for (auto& equation : equations) solver.add(std::move(equation));
-    return solver.value_of(*id);
-}
 
 } // namespace
 
@@ -360,8 +414,15 @@ std::string day07_part2(std::string_view input) {
     // Keep every line, including repeated definitions of the same name.
     const auto instructions = parse_instructions(input);
 
-    const auto x = solve_axis_for(instructions, &Vector2D::x, "X");
-    const auto y = solve_axis_for(instructions, &Vector2D::y, "X");
+    const Names names{instructions};
+    const auto x = names.find("X");
+    if (!x) return "undetermined";
 
-    return x && y ? x->to_string() + "," + y->to_string() : "undetermined";
+    Solver solver{names.size()};
+    for (const auto& instruction : instructions) {
+        solver.add(to_equation(instruction, names));
+    }
+
+    const auto position = solver.value_of(*x);
+    return position ? position->x.to_string() + "," + position->y.to_string() : "undetermined";
 }

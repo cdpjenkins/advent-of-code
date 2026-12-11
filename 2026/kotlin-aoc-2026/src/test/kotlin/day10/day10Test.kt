@@ -24,14 +24,14 @@ private fun part2(input: List<String>): Long =
     input
         .splitByBlankLines()
         .map { it.toGrid() }
-        .map { it.totalMovesToGetAllRobotsToShelerTogether() }
+        .map { it.totalMovesToGetAllRobotsToShelterTogether() }
         .fold(1L) { acc, x -> acc * x }
 
-private fun Map<Vector2D, Char>.totalMovesToGetAllRobotsToShelerTogether(): Int {
-    val robotPoses = filter { (pos, ch) -> ch == '@' }
-        .map { (pos, ch) -> pos }
-    val shelterPoses = filter { (pos, ch) -> ch == 'S' }
-        .map { (pos, ch) -> pos }
+private fun Map<Vector2D, Char>.totalMovesToGetAllRobotsToShelterTogether(): Int {
+    val robotPoses = filter { (_, ch) -> ch == '@' }
+        .map { (pos, _) -> pos }
+    val shelterPoses = filter { (_, ch) -> ch == 'S' }
+        .map { (pos, _) -> pos }
 
     val distancesFromNearestShelter = computeDistancesByBfs(shelterPoses)
 
@@ -56,7 +56,7 @@ private fun aStar(
     openSet.add(initialNode to initialNode.heuristic(distancesFromNearestShelter))
 
     val gScore = mutableMapOf<AStarNode, Int>().withDefault { Int.MAX_VALUE }
-    gScore.put(initialNode, 0)
+    gScore[initialNode] = 0
 
     while (openSet.isNotEmpty()) {
         val (current, f) = openSet.poll()
@@ -69,10 +69,10 @@ private fun aStar(
         }
 
         current.neighbours(grid).forEach { neighbour ->
-            val tantativeGScore = g + 1
-            if (tantativeGScore < gScore.getValue(neighbour)) {
-                gScore.put(neighbour, tantativeGScore)
-                openSet.add(neighbour to tantativeGScore + neighbour.heuristic(distancesFromNearestShelter))
+            val tentativeGScore = g + 1
+            if (tentativeGScore < gScore.getValue(neighbour)) {
+                gScore[neighbour] = tentativeGScore
+                openSet.add(neighbour to tentativeGScore + neighbour.heuristic(distancesFromNearestShelter))
             }
         }
     }
@@ -83,15 +83,13 @@ private fun aStar(
 
 data class AStarNode(val robots: List<AStarRobot>) {
     fun heuristic(distancesFromNearestShelter: Map<Vector2D, Int>) =
-        robots.maxOf { robot -> robot.hueristic(distancesFromNearestShelter) }
+        robots.maxOf { robot -> robot.heuristic(distancesFromNearestShelter) }
 
     fun isGoal() = robots.all { it.pos == it.destination }
 
     fun neighbours(grid: Map<Vector2D, Char>): List<AStarNode> {
         return listOf(UP, DOWN, LEFT, RIGHT)
-            .map { step ->
-                AStarNode(robots.map { robot -> robot.move(step, grid) })
-            }
+            .map { step -> AStarNode(robots.map { robot -> robot.move(step, grid) }) }
     }
 }
 
@@ -99,21 +97,17 @@ data class AStarRobot(
     val pos: Vector2D,
     val destination: Vector2D
 ) {
-    fun hueristic(distancesFromNearestShelter: Map<Vector2D, Int>) =
+    fun heuristic(distancesFromNearestShelter: Map<Vector2D, Int>) =
         distancesFromNearestShelter.getValue(pos)
+
     fun move(step: Vector2D, grid: Map<Vector2D, Char>): AStarRobot {
         val newPost = pos + step
-        if (grid[newPost] == '#') return this
-        else return this.copy(pos = newPost)
+        return if (grid[newPost] == '#') this else this.copy(pos = newPost)
     }
 }
 
-private fun Map<Vector2D, Char>.distancesFrom(start: Vector2D): Map<Vector2D, Int> {
-    return computeDistancesByBfs(setOf(start))
-}
-
 private fun Map<Vector2D, Char>.computeDistancesByBfs(startPoses: Collection<Vector2D>): Map<Vector2D, Int> {
-    val distances = startPoses.associate { it to 0 }.toMutableMap()
+    val distances = startPoses.associateWith { 0 }.toMutableMap()
     val queue = ArrayDeque(startPoses)
 
     while (queue.isNotEmpty()) {
@@ -135,32 +129,6 @@ data class Robot(
     val atShelter: Boolean,
     val destination: Vector2D,
 ) {
-
-    fun move(grid: Map<Vector2D, Char>): Robot {
-        if (atShelter) {
-            return this
-        }
-        val nextPoses = poses.flatMap { pos ->
-            setOf(
-                pos + UP,
-                pos + DOWN,
-                pos + LEFT,
-                pos + RIGHT
-            ).filter { pos: Vector2D -> pos in grid && grid[pos] != '#' }
-        }.toSet()
-
-        val nextVisited = visited + nextPoses
-        val nextPathLangth = pathLength + 1
-
-        val finalPos = nextPoses.firstOrNull { grid[it] == 'S' }
-        if (finalPos != null) {
-            return Robot(setOf(finalPos), nextVisited, nextPathLangth, true, destination)
-        } else {
-            return Robot(nextPoses, nextVisited, nextPathLangth, false, destination)
-        }
-
-    }
-
     companion object {
         fun of(pos: Vector2D, destination: Vector2D): Robot {
             val poses = setOf(pos)
@@ -171,12 +139,11 @@ data class Robot(
     }
 }
 
-
 private fun Map<Vector2D, Char>.totalMovesToGetRobotsToShelterIndependently(): Int {
-    val robotPoses = filter { (pos, ch) -> ch == '@' }
-        .map { (pos, ch) -> pos }
-    val shelterPoses = filter { (pos, ch) -> ch == 'S' }
-        .map { (pos, ch) -> pos }
+    val robotPoses = filter { (_, ch) -> ch == '@' }
+        .map { (pos, _) -> pos }
+    val shelterPoses = filter { (_, ch) -> ch == 'S' }
+        .map { (pos, _) -> pos }
 
     val lengths = computeDistancesByBfs(robotPoses)
         .filter { (pos, _) -> pos in shelterPoses }
@@ -186,7 +153,6 @@ private fun Map<Vector2D, Char>.totalMovesToGetRobotsToShelterIndependently(): I
 }
 
 class Day10Test {
-
     @Test
     fun `part 1 with test input`() {
         part1(testInput) shouldBe 48384
@@ -219,16 +185,11 @@ class Day10Test {
             ###################
         """.trimIndent().lines()
 
-        val grid = input.toGrid()
-
-        val sum = grid.totalMovesToGetRobotsToShelterIndependently()
-
-        sum shouldBe 28
+        input.toGrid().totalMovesToGetRobotsToShelterIndependently() shouldBe 28
     }
 
     @Test
     fun `counts min steps for all robots moving together to reach shelter for simple input`() {
-
         val input = """
             ###################
             #@#...#@....#@....#
@@ -239,9 +200,7 @@ class Day10Test {
             ###################
         """.trimIndent().lines().toGrid()
 
-        val result = input.totalMovesToGetAllRobotsToShelerTogether()
-
-        result shouldBe 21
+        input.totalMovesToGetAllRobotsToShelterTogether() shouldBe 21
     }
 }
 

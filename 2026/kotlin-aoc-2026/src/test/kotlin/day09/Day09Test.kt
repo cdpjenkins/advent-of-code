@@ -16,12 +16,227 @@ private fun part1(input: List<String>): Long {
 
 private fun part2(input: List<String>): Long? {
 
-    val mainboard = Mainboard.of(input)
-
-    val filledInBoard = mainboard.deduce()
+    val filledInBoard = LoopSolver(Mainboard.of(input)).solve()
 
     return filledInBoard?.printTime()
+}
 
+/**
+ * Solves the board by deciding, for every pair of adjacent squares, whether the loop
+ * passes between them. Each square that isn't '#' must have exactly two connections, and
+ * no path may close into a loop until it covers every square.
+ *
+ * Cells are indexed y * width + x. Each cell owns two edges: 2 * cell joins it to the
+ * cell to its right, and 2 * cell + 1 joins it to the cell below.
+ */
+class LoopSolver private constructor(
+    private val width: Int,
+    private val height: Int,
+    private val blocked: BooleanArray,
+    private val totalCells: Int,
+    // UNKNOWN, YES or NO for each edge
+    private val edges: ByteArray,
+    // For a path's end cell: the cell at its other end (itself for a lone cell)
+    private val otherEnd: IntArray,
+    // For a path's end cell: how many cells the path covers
+    private val pathSize: IntArray,
+) {
+    constructor(board: Mainboard) : this(
+        width = board.width,
+        height = board.height,
+        blocked = BooleanArray(board.width * board.height) { board.grid[it / board.width][it % board.width] == '#' },
+        totalCells = board.grid.sumOf { row -> row.count { it != '#' } },
+        edges = ByteArray(2 * board.width * board.height),
+        otherEnd = IntArray(board.width * board.height) { it },
+        pathSize = IntArray(board.width * board.height) { 1 },
+    ) {
+        initialGrid = board.grid
+    }
+
+    private var initialGrid: Array<CharArray>? = null
+    private val queue = ArrayDeque<Int>()
+
+    private object Contradiction : RuntimeException() {
+        override fun fillInStackTrace(): Throwable = this
+    }
+
+    fun solve(): Mainboard? {
+        try {
+            applyKnownShapes()
+            propagate()
+        } catch (_: Contradiction) {
+            return null
+        }
+        return search()?.toMainboard()
+    }
+
+    private fun applyKnownShapes() {
+        val grid = initialGrid!!
+        for (cell in 0 until width * height) {
+            val x = cell % width
+            val y = cell / width
+            val shape = grid[y][x]
+            for ((direction, edge) in edgesOf(cell)) {
+                when {
+                    shape == '#' || blocked[neighbour(cell, direction)] -> setEdge(edge, NO)
+                    shape == '.' -> {}
+                    direction in connectionsForShapes.getValue(shape) -> setEdge(edge, YES)
+                    else -> setEdge(edge, NO)
+                }
+            }
+            if (shape != '.' && shape != '#' &&
+                connectionsForShapes.getValue(shape).any { !inBounds(x + it.x, y + it.y) }
+            ) throw Contradiction
+        }
+        for (cell in 0 until width * height) queue.addLast(cell)
+    }
+
+    /** Depth-first search over the remaining undecided edges, propagating after each guess. */
+    private fun search(): LoopSolver? {
+        val edge = chooseEdge() ?: return this
+
+        for (value in listOf(YES, NO)) {
+            val attempt = copy()
+            try {
+                attempt.setEdge(edge, value)
+                attempt.propagate()
+            } catch (_: Contradiction) {
+                continue
+            }
+            attempt.search()?.let { return it }
+        }
+        return null
+    }
+
+    /** An undecided edge at the most constrained cell: prefer path ends with fewest choices. */
+    private fun chooseEdge(): Int? {
+        var best: Int? = null
+        var bestScore = Int.MAX_VALUE
+        for (cell in 0 until width * height) {
+            if (blocked[cell]) continue
+            val unknown = edgesOf(cell).filter { edges[it.second] == UNKNOWN }
+            if (unknown.isEmpty()) continue
+            val score = unknown.size * 3 - countEdges(cell, YES)
+            if (score < bestScore) {
+                bestScore = score
+                best = unknown.first().second
+            }
+        }
+        return best
+    }
+
+    private fun propagate() {
+        while (queue.isNotEmpty()) {
+            val cell = queue.removeFirst()
+            if (blocked[cell]) continue
+
+            val yes = countEdges(cell, YES)
+            val unknown = countEdges(cell, UNKNOWN)
+            when {
+                yes > 2 || yes + unknown < 2 -> throw Contradiction
+                unknown == 0 -> {}
+                yes == 2 -> edgesOf(cell).forEach { (_, e) -> if (edges[e] == UNKNOWN) setEdge(e, NO) }
+                yes + unknown == 2 -> edgesOf(cell).forEach { (_, e) -> if (edges[e] == UNKNOWN) setEdge(e, YES) }
+            }
+        }
+    }
+
+    private fun setEdge(edge: Int, value: Byte) {
+        val current = edges[edge]
+        if (current == value) return
+        if (current != UNKNOWN) throw Contradiction
+
+        val a = edge / 2
+        val b = if (edge % 2 == 0) a + 1 else a + width
+
+        if (value == YES) {
+            if (countEdges(a, YES) >= 2 || countEdges(b, YES) >= 2) throw Contradiction
+            edges[edge] = YES
+            joinPaths(a, b)
+        } else {
+            edges[edge] = NO
+        }
+        queue.addLast(a)
+        queue.addLast(b)
+    }
+
+    private fun joinPaths(a: Int, b: Int) {
+        val endA = otherEnd[a]
+        val endB = otherEnd[b]
+
+        if (endA == b) {
+            // This edge closes a loop, which is only allowed once it covers every cell
+            if (pathSize[a] != totalCells) throw Contradiction
+            return
+        }
+
+        val size = pathSize[a] + pathSize[b]
+        otherEnd[endA] = endB
+        otherEnd[endB] = endA
+        pathSize[endA] = size
+        pathSize[endB] = size
+
+        // The new path's ends must not be joined directly unless that completes the full loop
+        if (size < totalCells) {
+            val closing = edgeBetween(endA, endB)
+            if (closing != null && edges[closing] == UNKNOWN) setEdge(closing, NO)
+        }
+    }
+
+    private fun countEdges(cell: Int, value: Byte): Int = edgesOf(cell).count { edges[it.second] == value }
+
+    /** Pairs of (direction to neighbour, edge index) for each in-bounds neighbour of [cell]. */
+    private fun edgesOf(cell: Int): List<Pair<Vector2D, Int>> {
+        val x = cell % width
+        val y = cell / width
+        return buildList(4) {
+            if (x < width - 1) add(RIGHT to 2 * cell)
+            if (x > 0) add(LEFT to 2 * (cell - 1))
+            if (y < height - 1) add(DOWN to 2 * cell + 1)
+            if (y > 0) add(UP to 2 * (cell - width) + 1)
+        }
+    }
+
+    private fun edgeBetween(p: Int, q: Int): Int? = when {
+        q == p + 1 && p % width != width - 1 -> 2 * p
+        p == q + 1 && q % width != width - 1 -> 2 * q
+        q == p + width -> 2 * p + 1
+        p == q + width -> 2 * q + 1
+        else -> null
+    }
+
+    private fun neighbour(cell: Int, direction: Vector2D) = cell + direction.x + direction.y * width
+
+    private fun inBounds(x: Int, y: Int) = x in 0..<width && y in 0..<height
+
+    private fun copy() = LoopSolver(
+        width, height, blocked, totalCells, edges.copyOf(), otherEnd.copyOf(), pathSize.copyOf()
+    )
+
+    private fun toMainboard(): Mainboard {
+        val grid = Array(height) { y ->
+            CharArray(width) { x ->
+                val cell = y * width + x
+                if (blocked[cell]) '#'
+                else {
+                    val connections = edgesOf(cell).filter { edges[it.second] == YES }.map { it.first }.toSet()
+                    shapesForConnections[connections] ?: '.'
+                }
+            }
+        }
+        return Mainboard(grid)
+    }
+
+    companion object {
+        private const val UNKNOWN: Byte = 0
+        private const val YES: Byte = 1
+        private const val NO: Byte = 2
+
+        private val RIGHT = Vector2D(1, 0)
+        private val LEFT = Vector2D(-1, 0)
+        private val DOWN = Vector2D(0, 1)
+        private val UP = Vector2D(0, -1)
+    }
 }
 
 val shapesForConnections = mapOf(
@@ -47,9 +262,6 @@ class Mainboard(val grid: Array<CharArray>) {
             (0 until width).asSequence().map { x ->
                 Vector2D(x, y)
             }}
-
-
-
 
     fun toPrintableString(): String =
         grid.map { it.joinToString("") }
@@ -273,10 +485,9 @@ class Day09Test {
         part2(largerTestInput) shouldBe 2663193
     }
 
-    @Ignore // this is much too slow and needs improving
     @Test
     fun `part 2 with real input`() {
-        part2(readInputFileToList("day09.txt")) shouldBe -1
+        part2(readInputFileToList("day09.txt")) shouldBe 8722479491
     }
 
     @Test
